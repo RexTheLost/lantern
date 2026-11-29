@@ -23,7 +23,8 @@ public class VrActivity extends Activity {
     static native int vrFrame();
     static native void vrShutdown();
 
-    private static final int VR_FAST = 1 << 16, VR_EXIT = 1 << 17;
+    private static final int VR_FAST = 1 << 16, VR_EXIT = 1 << 17, VR_SHOWN = 1 << 18;
+    private static final long VR_START_TIMEOUT_NS = 6_000_000_000L;   // no picture by then: back to the window
 
     private File rom, sav;
     private Settings settings;
@@ -53,10 +54,6 @@ public class VrActivity extends Activity {
         File h = handoff(this);
         if (h.exists())
             Core.loadState(h.getAbsolutePath());
-        if (!vrInit(this)) {
-            back("VR isn't available on this device.");
-            return;
-        }
         int rate = (int) Math.round(Core.sampleRate());
         int min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
         audio = new AudioTrack.Builder()
@@ -72,14 +69,37 @@ public class VrActivity extends Activity {
     }
 
     private void loop() {
+        // OpenXR and its GL context start on this thread: the frames are drawn here (a GL
+        // context only works on the thread it was made current on)
+        if (!vrInit(this)) {
+            vrShutdown();
+            runOnUiThread(() -> back("VR isn't available on this device."));
+            return;
+        }
+        try {
+            run();
+        } finally {
+            vrShutdown();
+        }
+    }
+
+    private void run() {
         double fps = Core.fps() > 0 ? Core.fps() : 59.73;
+        long began = System.nanoTime();
+        boolean shown = false;
         short[] samples = new short[8192];
         long start = System.nanoTime(), done = 0;
         boolean exitHeld = false;
         while (running) {
             int r = vrFrame();          // waits for the headset's next frame
             if (r < 0) {
-                runOnUiThread(this::finish);
+                runOnUiThread(() -> back("VR mode ended."));
+                return;
+            }
+            if ((r & VR_SHOWN) != 0) {
+                shown = true;
+            } else if (!shown && System.nanoTime() - began > VR_START_TIMEOUT_NS) {
+                runOnUiThread(() -> back("VR mode didn't start. Back to the window."));
                 return;
             }
             if ((r & VR_EXIT) != 0) {
@@ -123,11 +143,10 @@ public class VrActivity extends Activity {
 
     private void stop() {
         running = false;
-        if (thread != null) {
-            try { thread.join(500); } catch (InterruptedException ignored) {}
-            thread = null;
-            vrShutdown();
+        if (thread != null && thread != Thread.currentThread()) {
+            try { thread.join(1000); } catch (InterruptedException ignored) {}
         }
+        thread = null;
         if (audio != null) {
             audio.release();
             audio = null;

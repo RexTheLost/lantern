@@ -17,6 +17,7 @@
 
 #define VR_FAST (1 << 16)
 #define VR_EXIT (1 << 17)
+#define VR_SHOWN (1 << 18)   // the screen was drawn this frame
 #define VR_SWAP_W 256
 #define VR_SWAP_H 224
 
@@ -279,6 +280,9 @@ static void vr_upload(void) {
 	glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, vr_rgba);
 	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 	glFlush();
+	GLenum err = glGetError();
+	if (err != GL_NO_ERROR)
+		LOG("GL error %#x uploading the frame", err);
 	XrSwapchainImageReleaseInfo rl = { XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
 	xrReleaseSwapchainImage(vr_swapchain, &rl);
 }
@@ -323,7 +327,7 @@ Java_app_lantern_VrActivity_vrFrame(JNIEnv *env, jclass cls) {
 	fe.layerCount = count;
 	fe.layers = layers;
 	xrEndFrame(vr_session, &fe);
-	return buttons;
+	return buttons | (count ? VR_SHOWN : 0);
 }
 
 JNIEXPORT void JNICALL
