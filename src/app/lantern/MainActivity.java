@@ -65,19 +65,16 @@ public class MainActivity extends Activity {
             startActivityForResult(i, PICK_ROM);
         });
         root.addView(add, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+        root.addView(new android.view.View(this), new LinearLayout.LayoutParams(1, dp(8)));
 
         // updates (GitHub releases): a manual check, and whether to check on start
         Settings settings = new Settings(this);
         LinearLayout updates = new LinearLayout(this);
         updates.setGravity(Gravity.CENTER_VERTICAL);
-        updates.setPadding(0, dp(8), 0, 0);
-        TextView check = new TextView(this);
-        check.setText("Check for updates");
-        check.setTextColor(Theme.ACCENT);
-        check.setTextSize(15);
-        check.setPadding(0, dp(8), dp(16), dp(8));
+        updates.setPadding(0, dp(4), 0, 0);
+        Button check = Theme.button(this, "Check for updates");
         check.setOnClickListener(v -> Updater.check(this, true));
-        updates.addView(check);
+        root.addView(check, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
         android.widget.CheckBox auto = new android.widget.CheckBox(this);
         auto.setText("Check when Lantern opens");
         auto.setTextColor(Theme.MUTED);

@@ -279,8 +279,8 @@ public class GameActivity extends Activity implements GameView.Listener {
         paused = true;
         boolean quest = Settings.isQuest();
         String[] items = quest
-                ? new String[] { "Resume", "Save state", "Load state", "Settings", "Edit buttons", "Reset game", "Quit to games", "Play in VR" }
-                : new String[] { "Resume", "Save state", "Load state", "Settings", "Edit buttons", "Reset game", "Quit to games" };
+                ? new String[] { "Resume", "Save state", "Load state", "Settings", "Edit buttons", "Reset game", "Quit to games", "Check for updates", "Play in VR" }
+                : new String[] { "Resume", "Save state", "Load state", "Settings", "Edit buttons", "Reset game", "Quit to games", "Check for updates" };
         new AlertDialog.Builder(this)
                 .setTitle(rom.getName().replaceFirst("\\.[^.]+$", ""))
                 .setItems(items, (d, which) -> {
@@ -291,7 +291,8 @@ public class GameActivity extends Activity implements GameView.Listener {
                     case 4: view.setEditing(true); return;   // resumes on Done
                     case 5: Core.reset(); break;
                     case 6: finish(); return;
-                    case 7: toVr(); return;
+                    case 7: Updater.check(this, true); break;
+                    case 8: toVr(); return;
                     }
                     paused = false;
                 })

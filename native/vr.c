@@ -13,6 +13,7 @@
 #include <GLES3/gl3.h>
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
+#include <math.h>
 
 // controller inputs (same numbers as VrControls.java)
 enum { VR_IN_A, VR_IN_B, VR_IN_X, VR_IN_Y, VR_IN_LTRIGGER, VR_IN_RTRIGGER, VR_IN_LGRIP,
@@ -25,7 +26,9 @@ enum { VR_IN_A, VR_IN_B, VR_IN_X, VR_IN_Y, VR_IN_LTRIGGER, VR_IN_RTRIGGER, VR_IN
 static XrInstance vr_instance;
 static XrSystemId vr_system;
 static XrSession vr_session;
-static XrSpace vr_space;
+static XrSpace vr_space, vr_view;
+static XrPosef vr_screen;     // where the screen floats (in vr_space)
+static int vr_placed;          // 0: put it in front of the head on the next frame
 static XrSwapchain vr_swapchain;
 static XrSwapchainImageOpenGLESKHR vr_images[4];
 static uint32_t vr_image_count;
@@ -178,6 +181,9 @@ Java_app_lantern_VrActivity_vrInit(JNIEnv *env, jclass cls, jobject activity) {
 	rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
 	rs.poseInReferenceSpace.orientation.w = 1;
 	XRCHECK(xrCreateReferenceSpace(vr_session, &rs, &vr_space));
+	rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
+	XRCHECK(xrCreateReferenceSpace(vr_session, &rs, &vr_view));
+	vr_placed = 0;
 
 	// the screen's swapchain: an RGBA texture the size of the biggest frame
 	uint32_t nf = 0;
@@ -219,6 +225,8 @@ static void vr_events(void) {
 				xrEndSession(vr_session);
 				vr_running = 0;
 			}
+		} else if (ev.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
+			vr_placed = 0;   // recentred: bring the screen back in front
 		}
 		ev.type = XR_TYPE_EVENT_DATA_BUFFER;
 	}
@@ -257,6 +265,28 @@ static int vr_input(void) {
 	return m;
 }
 
+// The screen 1.4 m ahead of where the head looks (level, at head height), turned to face it.
+static void vr_place(XrTime t) {
+	XrSpaceLocation loc = { XR_TYPE_SPACE_LOCATION };
+	if (XR_FAILED(xrLocateSpace(vr_view, vr_space, t, &loc))
+			|| !(loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)
+			|| !(loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) {
+		vr_screen.orientation = (XrQuaternionf) { 0, 0, 0, 1 };
+		vr_screen.position = (XrVector3f) { 0, 0, -1.4f };
+		return;   // try again next frame
+	}
+	XrQuaternionf q = loc.pose.orientation;
+	// forward = q * (0, 0, -1)
+	float fx = -2 * (q.x * q.z + q.w * q.y);
+	float fz = -(1 - 2 * (q.x * q.x + q.y * q.y));
+	float len = sqrtf(fx * fx + fz * fz);
+	if (len < 0.1f) { fx = 0; fz = -1; } else { fx /= len; fz /= len; }
+	float yaw = atan2f(-fx, -fz);
+	vr_screen.orientation = (XrQuaternionf) { 0, sinf(yaw / 2), 0, cosf(yaw / 2) };
+	vr_screen.position = (XrVector3f) { loc.pose.position.x + fx * 1.4f, loc.pose.position.y, loc.pose.position.z + fz * 1.4f };
+	vr_placed = 1;
+}
+
 static void vr_upload(void) {
 	unsigned w = frame_w, h = frame_h;
 	for (unsigned y = 0; y < h; y++)
@@ -266,7 +296,8 @@ static void vr_upload(void) {
 			r = (r << 3) | (r >> 2);
 			g = (g << 2) | (g >> 4);
 			b = (b << 3) | (b >> 2);
-			vr_rgba[y * VR_SWAP_W + x] = 0xff000000u | (b << 16) | (g << 8) | r;
+			// GL textures start at the bottom row: the game's top row goes last
+			vr_rgba[(h - 1 - y) * VR_SWAP_W + x] = 0xff000000u | (b << 16) | (g << 8) | r;
 		}
 	uint32_t index = 0;
 	XrSwapchainImageAcquireInfo aq = { XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
@@ -314,8 +345,9 @@ Java_app_lantern_VrActivity_vrFrame(JNIEnv *env, jclass cls) {
 		quad.subImage.imageRect.offset.y = 0;
 		quad.subImage.imageRect.extent.width = frame_w;
 		quad.subImage.imageRect.extent.height = frame_h;
-		quad.pose.orientation.w = 1;
-		quad.pose.position.z = -1.4f;
+		if (!vr_placed)
+			vr_place(fs.predictedDisplayTime);
+		quad.pose = vr_screen;
 		quad.size.height = 1.0f;
 		quad.size.width = 1.0f * aspect;
 		layers[count++] = (const XrCompositionLayerBaseHeader *) &quad;
@@ -335,6 +367,7 @@ Java_app_lantern_VrActivity_vrShutdown(JNIEnv *env, jclass cls) {
 		if (vr_running)
 			xrRequestExitSession(vr_session);
 		xrDestroySwapchain(vr_swapchain);
+		xrDestroySpace(vr_view);
 		xrDestroySpace(vr_space);
 		xrDestroySession(vr_session);
 		vr_session = XR_NULL_HANDLE;
