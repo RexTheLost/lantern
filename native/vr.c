@@ -1,12 +1,11 @@
 // Lantern's full VR mode on Meta Quest (included at the end of frontend.c, so it sees the
 // last frame). OpenXR with an OpenGL ES context: the game is a quad layer (a floating screen
 // 1.4 m in front of where the head was when VR started), drawn by the runtime's compositor,
-// so there's no 3D scene to render. The Touch controllers are read through OpenXR actions:
-//   left thumbstick: D-pad   A, B: A, B   X: SELECT   Y: START   grips: L, R
-//   right trigger: fast-forward   left menu button: back to window mode
+// so there's no 3D scene to render. The Touch controllers are read through OpenXR actions
+// and reported raw (VR_IN_* bits): VrActivity maps them to game buttons from the settings.
 // VrActivity calls vrInit once, vrFrame once per headset frame (it waits for the display),
-// and vrShutdown; vrFrame returns the buttons (RETRO_DEVICE_ID_JOYPAD_* bits) | VR_FAST |
-// VR_EXIT, or -1 once the session has ended.
+// and vrShutdown; vrFrame returns the VR_IN_* bits | VR_SHOWN, or -1 once the session has
+// ended.
 
 #define XR_USE_PLATFORM_ANDROID
 #define XR_USE_GRAPHICS_API_OPENGL_ES
@@ -15,9 +14,11 @@
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 
-#define VR_FAST (1 << 16)
-#define VR_EXIT (1 << 17)
-#define VR_SHOWN (1 << 18)   // the screen was drawn this frame
+// controller inputs (same numbers as VrControls.java)
+enum { VR_IN_A, VR_IN_B, VR_IN_X, VR_IN_Y, VR_IN_LTRIGGER, VR_IN_RTRIGGER, VR_IN_LGRIP,
+	VR_IN_RGRIP, VR_IN_LCLICK, VR_IN_RCLICK, VR_IN_MENU, VR_IN_LSTICK /* up, down, left, right */,
+	VR_IN_RSTICK = VR_IN_LSTICK + 4, VR_IN_COUNT = VR_IN_RSTICK + 4 };
+#define VR_SHOWN (1 << 30)   // the screen was drawn this frame
 #define VR_SWAP_W 256
 #define VR_SWAP_H 224
 
@@ -36,7 +37,7 @@ static EGLSurface vr_surface;
 static uint32_t vr_rgba[VR_SWAP_W * VR_SWAP_H];
 
 static XrActionSet vr_set;
-static XrAction act_stick, act_a, act_b, act_select, act_start, act_l, act_r, act_fast, act_exit;
+static XrAction act_lstick, act_rstick, act_button[VR_IN_MENU + 1];
 static XrPath hand_paths[2];
 
 #define XRCHECK(call) do { XrResult r_ = (call); if (XR_FAILED(r_)) { LOG("%s failed: %d", #call, r_); return JNI_FALSE; } } while (0)
@@ -62,29 +63,29 @@ static jboolean vr_actions(void) {
 	snprintf(si.actionSetName, sizeof si.actionSetName, "game");
 	snprintf(si.localizedActionSetName, sizeof si.localizedActionSetName, "Game");
 	XRCHECK(xrCreateActionSet(vr_instance, &si, &vr_set));
-	act_stick = make_action("dpad", XR_ACTION_TYPE_VECTOR2F_INPUT);
-	act_a = make_action("a", XR_ACTION_TYPE_BOOLEAN_INPUT);
-	act_b = make_action("b", XR_ACTION_TYPE_BOOLEAN_INPUT);
-	act_select = make_action("select", XR_ACTION_TYPE_BOOLEAN_INPUT);
-	act_start = make_action("start", XR_ACTION_TYPE_BOOLEAN_INPUT);
-	act_l = make_action("l", XR_ACTION_TYPE_BOOLEAN_INPUT);
-	act_r = make_action("r", XR_ACTION_TYPE_BOOLEAN_INPUT);
-	act_fast = make_action("fast", XR_ACTION_TYPE_BOOLEAN_INPUT);
-	act_exit = make_action("exit", XR_ACTION_TYPE_BOOLEAN_INPUT);
+	static const char *names[] = { "a", "b", "x", "y", "left_trigger", "right_trigger",
+		"left_grip", "right_grip", "left_stick_click", "right_stick_click", "menu" };
+	static const char *inputs[] = { "right/input/a/click", "right/input/b/click", "left/input/x/click",
+		"left/input/y/click", "left/input/trigger/value", "right/input/trigger/value",
+		"left/input/squeeze/value", "right/input/squeeze/value", "left/input/thumbstick/click",
+		"right/input/thumbstick/click", "left/input/menu/click" };
+	act_lstick = make_action("left_stick", XR_ACTION_TYPE_VECTOR2F_INPUT);
+	act_rstick = make_action("right_stick", XR_ACTION_TYPE_VECTOR2F_INPUT);
+	XrActionSuggestedBinding b[VR_IN_MENU + 3];
+	char full[96];
+	for (int i = 0; i <= VR_IN_MENU; i++) {
+		act_button[i] = make_action(names[i], XR_ACTION_TYPE_BOOLEAN_INPUT);
+		snprintf(full, sizeof full, "/user/hand/%s", inputs[i]);
+		b[i].action = act_button[i];
+		b[i].binding = path(full);
+	}
+	b[VR_IN_MENU + 1].action = act_lstick;
+	b[VR_IN_MENU + 1].binding = path("/user/hand/left/input/thumbstick");
+	b[VR_IN_MENU + 2].action = act_rstick;
+	b[VR_IN_MENU + 2].binding = path("/user/hand/right/input/thumbstick");
 	hand_paths[0] = path("/user/hand/left");
 	hand_paths[1] = path("/user/hand/right");
 
-	XrActionSuggestedBinding b[] = {
-		{ act_stick, path("/user/hand/left/input/thumbstick") },
-		{ act_a, path("/user/hand/right/input/a/click") },
-		{ act_b, path("/user/hand/right/input/b/click") },
-		{ act_select, path("/user/hand/left/input/x/click") },
-		{ act_start, path("/user/hand/left/input/y/click") },
-		{ act_l, path("/user/hand/left/input/squeeze/value") },
-		{ act_r, path("/user/hand/right/input/squeeze/value") },
-		{ act_fast, path("/user/hand/right/input/trigger/value") },
-		{ act_exit, path("/user/hand/left/input/menu/click") },
-	};
 	XrInteractionProfileSuggestedBinding sb = { XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING };
 	sb.interactionProfile = path("/interaction_profiles/oculus/touch_controller");
 	sb.suggestedBindings = b;
@@ -230,6 +231,17 @@ static int vr_bool(XrAction a) {
 	return XR_SUCCEEDED(xrGetActionStateBoolean(vr_session, &gi, &st)) && st.isActive && st.currentState;
 }
 
+// a stick as 4 bits: up, down, left, right (diagonals give two)
+static int vr_stick(XrAction a) {
+	XrActionStateGetInfo gi = { XR_TYPE_ACTION_STATE_GET_INFO };
+	gi.action = a;
+	XrActionStateVector2f st = { XR_TYPE_ACTION_STATE_VECTOR2F };
+	if (XR_FAILED(xrGetActionStateVector2f(vr_session, &gi, &st)) || !st.isActive)
+		return 0;
+	float x = st.currentState.x, y = st.currentState.y;
+	return (y > 0.5f) | (y < -0.5f) << 1 | (x < -0.5f) << 2 | (x > 0.5f) << 3;
+}
+
 static int vr_input(void) {
 	XrActiveActionSet active = { vr_set, XR_NULL_PATH };
 	XrActionsSyncInfo si = { XR_TYPE_ACTIONS_SYNC_INFO };
@@ -238,23 +250,10 @@ static int vr_input(void) {
 	if (XR_FAILED(xrSyncActions(vr_session, &si)))
 		return 0;
 	int m = 0;
-	XrActionStateGetInfo gi = { XR_TYPE_ACTION_STATE_GET_INFO };
-	gi.action = act_stick;
-	XrActionStateVector2f st = { XR_TYPE_ACTION_STATE_VECTOR2F };
-	if (XR_SUCCEEDED(xrGetActionStateVector2f(vr_session, &gi, &st)) && st.isActive) {
-		if (st.currentState.x < -0.5f) m |= 1 << RETRO_DEVICE_ID_JOYPAD_LEFT;
-		if (st.currentState.x > 0.5f) m |= 1 << RETRO_DEVICE_ID_JOYPAD_RIGHT;
-		if (st.currentState.y > 0.5f) m |= 1 << RETRO_DEVICE_ID_JOYPAD_UP;
-		if (st.currentState.y < -0.5f) m |= 1 << RETRO_DEVICE_ID_JOYPAD_DOWN;
-	}
-	if (vr_bool(act_a)) m |= 1 << RETRO_DEVICE_ID_JOYPAD_A;
-	if (vr_bool(act_b)) m |= 1 << RETRO_DEVICE_ID_JOYPAD_B;
-	if (vr_bool(act_select)) m |= 1 << RETRO_DEVICE_ID_JOYPAD_SELECT;
-	if (vr_bool(act_start)) m |= 1 << RETRO_DEVICE_ID_JOYPAD_START;
-	if (vr_bool(act_l)) m |= 1 << RETRO_DEVICE_ID_JOYPAD_L;
-	if (vr_bool(act_r)) m |= 1 << RETRO_DEVICE_ID_JOYPAD_R;
-	if (vr_bool(act_fast)) m |= VR_FAST;
-	if (vr_bool(act_exit)) m |= VR_EXIT;
+	for (int i = 0; i <= VR_IN_MENU; i++)
+		if (vr_bool(act_button[i])) m |= 1 << i;
+	m |= vr_stick(act_lstick) << VR_IN_LSTICK;
+	m |= vr_stick(act_rstick) << VR_IN_RSTICK;
 	return m;
 }
 

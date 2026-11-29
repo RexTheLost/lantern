@@ -12,8 +12,9 @@ A small Game Boy, Game Boy Color and Game Boy Advance emulator for Android, buil
 - Updates itself from this repository's releases
 - Meta Quest: a floating window (touch buttons hidden, play with a Bluetooth gamepad) or full
   VR (Menu → Play in VR): the game on a big screen in front of you, played with the Touch
-  controllers (left stick: D-pad, A/B: A/B, X: Select, Y: Start, grips: L/R, right trigger:
-  fast-forward, left menu button: back to the window)
+  controllers. Out of the box it plays like a handheld (left stick: D-pad, A/B: A/B, X: Select,
+  Y: Start, triggers: L/R, either grip held: fast-forward, left menu button: back to the
+  window); every input can be changed in window mode under Menu → Settings → VR controls
 
 Needs a 64-bit phone on Android 7 or newer, or a Meta Quest 2, Pro, 3 or 3S (sideloaded). Download `lantern.apk` from the latest release.
 

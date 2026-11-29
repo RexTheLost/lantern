@@ -351,12 +351,76 @@ public class GameActivity extends Activity implements GameView.Listener {
         check(box, "Show battery", settings.showBattery(), v -> { settings.showBattery(v); view.postInvalidate(); });
         check(box, "Show touch buttons", settings.showTouch(), v -> { settings.showTouch(v); view.postInvalidate(); });
 
-        new AlertDialog.Builder(this)
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle("Settings")
                 .setView(box)
                 .setPositiveButton("Done", (d, w) -> paused = false)
+                .setOnCancelListener(d -> paused = false);
+        if (Settings.isQuest())
+            b.setNeutralButton("VR controls", (d, w) -> vrControls());
+        b.show();
+    }
+
+    // ---- VR controls (VrControls): each game button picks a Touch controller input ------------
+    private void vrControls() {
+        VrControls c = new VrControls(this);
+        int n = VrControls.FUNCTIONS.length;
+        String[] rows = new String[n + 2];
+        rows[0] = "D-pad:   " + VrControls.DPADS[c.dpad()];
+        for (int f = 0; f < n; f++)
+            rows[f + 1] = VrControls.FUNCTIONS[f] + ":   " + c.describe(f);
+        rows[n + 1] = "Reset to defaults";
+        new AlertDialog.Builder(this)
+                .setTitle("VR controls")
+                .setItems(rows, (d, which) -> {
+                    if (which == 0) pickDpad(c);
+                    else if (which == n + 1) { c.reset(); toast("VR controls reset"); vrControls(); }
+                    else pickInput(c, which - 1);
+                })
+                .setPositiveButton("Done", (d, w) -> paused = false)
                 .setOnCancelListener(d -> paused = false)
                 .show();
+    }
+
+    private void pickDpad(VrControls c) {
+        new AlertDialog.Builder(this)
+                .setTitle("D-pad")
+                .setSingleChoiceItems(VrControls.DPADS, c.dpad(), (d, which) -> { c.dpad(which); d.dismiss(); vrControls(); })
+                .setOnCancelListener(d -> vrControls())
+                .show();
+    }
+
+    private void pickInput(VrControls c, int f) {
+        boolean fast = f == VrControls.FAST, exit = f == VrControls.EXIT;
+        // fast-forward can also be "either grip"; going back to the window can't be nothing
+        int extra = fast ? 1 : 0, none = exit ? 0 : 1;
+        String[] items = new String[extra + VrControls.INPUTS.length + none];
+        if (fast) items[0] = "Either grip";
+        for (int i = 0; i < VrControls.INPUTS.length; i++)
+            items[extra + i] = VrControls.INPUTS[i] + users(c, f, i);
+        if (none == 1) items[items.length - 1] = "Nothing";
+        int cur = c.input(f);
+        int checked = fast && c.bothGrips() ? 0 : cur == VrControls.NONE ? items.length - 1 : extra + cur;
+        new AlertDialog.Builder(this)
+                .setTitle(VrControls.FUNCTIONS[f])
+                .setSingleChoiceItems(items, checked, (d, which) -> {
+                    if (fast) c.bothGrips(which == 0);
+                    if (!(fast && which == 0))
+                        c.input(f, which == items.length - 1 && none == 1 ? VrControls.NONE : which - extra);
+                    d.dismiss();
+                    vrControls();
+                })
+                .setOnCancelListener(d -> vrControls())
+                .show();
+    }
+
+    /** "  (now: Start)" when another function already uses this input. */
+    private static String users(VrControls c, int f, int input) {
+        StringBuilder s = new StringBuilder();
+        for (int g = 0; g < VrControls.FUNCTIONS.length; g++)
+            if (g != f && c.input(g) == input && !(g == VrControls.FAST && c.bothGrips()))
+                s.append(s.length() == 0 ? "   (now: " : ", ").append(VrControls.FUNCTIONS[g]);
+        return s.length() == 0 ? "" : s.append(")").toString();
     }
 
     interface IntSetter { void set(int v); }
@@ -398,5 +462,9 @@ public class GameActivity extends Activity implements GameView.Listener {
         cb.setChecked(value);
         cb.setOnCheckedChangeListener((b, on) -> set.set(on));
         box.addView(cb);
+    }
+
+    private void toast(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
     }
 }

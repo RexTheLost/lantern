@@ -16,14 +16,15 @@ import java.io.File;
 /**
  * Full VR mode on Meta Quest (native/vr.c): the game on a floating screen, played with the
  * Touch controllers. The game comes over from window mode as a hand-off save state and goes
- * back the same way (the left controller's menu button).
+ * back the same way (the left controller's menu button by default). The controls are set in
+ * window mode, Settings → VR controls (VrControls).
  */
 public class VrActivity extends Activity {
     static native boolean vrInit(Activity activity);
     static native int vrFrame();
     static native void vrShutdown();
 
-    private static final int VR_FAST = 1 << 16, VR_EXIT = 1 << 17, VR_SHOWN = 1 << 18;
+    private static final int VR_SHOWN = 1 << 30;
     private static final long VR_START_TIMEOUT_NS = 6_000_000_000L;   // no picture by then: back to the window
 
     private File rom, sav;
@@ -89,7 +90,9 @@ public class VrActivity extends Activity {
         boolean shown = false;
         short[] samples = new short[8192];
         long start = System.nanoTime(), done = 0;
-        boolean exitHeld = false;
+        boolean exitHeld = false, fastOn = false, fastWas = false;
+        VrControls.Mapping map = new VrControls(this).mapping();   // set in Settings → VR controls
+        boolean toggle = settings.fastToggle();
         while (running) {
             int r = vrFrame();          // waits for the headset's next frame
             if (r < 0) {
@@ -102,19 +105,26 @@ public class VrActivity extends Activity {
                 runOnUiThread(() -> back("VR mode didn't start. Back to the window."));
                 return;
             }
-            if ((r & VR_EXIT) != 0) {
+            if (map.exit(r)) {
                 exitHeld = true;
             } else if (exitHeld) {      // released: back to window mode
                 runOnUiThread(() -> back(null));
                 return;
             }
-            Core.setButtons(r & 0xffff);
+            Core.setButtons(map.buttons(r));
+            boolean fast = map.fast(r);
+            if (toggle) {
+                if (fast && !fastWas) fastOn = !fastOn;
+            } else {
+                fastOn = fast;
+            }
+            fastWas = fast;
             // the game's frames that are due by now (the headset runs at 72-120 Hz)
             long due = (long) ((System.nanoTime() - start) / 1e9 * fps);
             int frames = (int) Math.min(4, Math.max(0, due - done));
             if (due - done > 8) done = due;   // fell behind: skip ahead
             if (frames > 0) {
-                Core.run((r & VR_FAST) != 0 ? frames * settings.fastSpeed() : frames);
+                Core.run(fastOn ? frames * settings.fastSpeed() : frames);
                 done += frames;
             }
             float volume = settings.volume() / 100f;
