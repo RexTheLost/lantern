@@ -26,6 +26,7 @@ JAR = os.path.join(SDK, 'platforms', 'android-34', 'android.jar')
 LLVM = os.path.join(NDK, 'toolchains', 'llvm', 'prebuilt', 'windows-x86_64', 'bin')
 CORE = os.path.join(ANDROID, 'build', 'mgba-arm64', 'mgba_libretro.so')
 LIBRETRO_H = os.path.join(ANDROID, 'mgba', 'src', 'platform', 'libretro')
+OPENXR = os.path.join(ANDROID, 'openxr')   # the Khronos OpenXR loader for Android: include/, lib/
 OUT = os.path.join(HERE, 'out')
 MIN_SDK = 24
 
@@ -46,8 +47,10 @@ def main():
 
     # 1-2: the native libraries
     run([os.path.join(LLVM, 'llvm-strip.exe'), '--strip-unneeded', CORE, '-o', os.path.join(lib, 'libmgba_libretro.so')])
+    shutil.copy(os.path.join(OPENXR, 'lib', 'libopenxr_loader.so'), lib)
     run([os.path.join(LLVM, 'aarch64-linux-android%d-clang.cmd' % MIN_SDK), '-shared', '-fPIC', '-O2', '-Wall',
-         '-I', LIBRETRO_H, os.path.join(HERE, 'native', 'frontend.c'),
+         '-I', LIBRETRO_H, '-I', os.path.join(OPENXR, 'include'), os.path.join(HERE, 'native', 'frontend.c'),
+         '-L', lib, '-lopenxr_loader', '-lEGL', '-lGLESv3',
          '-landroid', '-ljnigraphics', '-llog', '-ldl', '-Wl,-s',
          '-o', os.path.join(lib, 'liblantern.so')])
 

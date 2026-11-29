@@ -11,6 +11,15 @@ final class Settings {
         p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
     }
 
+    /** On a Meta Quest (window mode there is played with a gamepad, or VR mode) */
+    static boolean isQuest() {
+        String m = android.os.Build.MANUFACTURER, model = android.os.Build.MODEL;
+        return "Oculus".equalsIgnoreCase(m) || "Meta".equalsIgnoreCase(m) || model.toLowerCase().contains("quest");
+    }
+
+    boolean showTouch() { return p.getBoolean("show_touch", !isQuest()); } // the touch buttons
+    void showTouch(boolean v) { p.edit().putBoolean("show_touch", v).apply(); }
+
     int volume() { return p.getInt("volume", 80); }              // 0-100
     void volume(int v) { p.edit().putInt("volume", v).apply(); }
 

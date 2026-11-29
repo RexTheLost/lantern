@@ -76,6 +76,13 @@ public class GameActivity extends Activity implements GameView.Listener {
             finish();
             return;
         }
+        if (getIntent().getBooleanExtra("handoff", false)) {   // back from VR mode
+            File h = VrActivity.handoff(this);
+            if (h.exists()) {
+                Core.loadState(h.getAbsolutePath());
+                h.delete();
+            }
+        }
         view = new GameView(this, settings, this);
         setContentView(view);
         registerReceiver(battery, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -270,7 +277,10 @@ public class GameActivity extends Activity implements GameView.Listener {
     // ---- the menu --------------------------------------------------------------------------
     private void showMenu() {
         paused = true;
-        String[] items = { "Resume", "Save state", "Load state", "Settings", "Edit buttons", "Reset game", "Quit to games" };
+        boolean quest = Settings.isQuest();
+        String[] items = quest
+                ? new String[] { "Resume", "Save state", "Load state", "Settings", "Edit buttons", "Reset game", "Quit to games", "Play in VR" }
+                : new String[] { "Resume", "Save state", "Load state", "Settings", "Edit buttons", "Reset game", "Quit to games" };
         new AlertDialog.Builder(this)
                 .setTitle(rom.getName().replaceFirst("\\.[^.]+$", ""))
                 .setItems(items, (d, which) -> {
@@ -281,11 +291,25 @@ public class GameActivity extends Activity implements GameView.Listener {
                     case 4: view.setEditing(true); return;   // resumes on Done
                     case 5: Core.reset(); break;
                     case 6: finish(); return;
+                    case 7: toVr(); return;
                     }
                     paused = false;
                 })
                 .setOnCancelListener(d -> paused = false)
                 .show();
+    }
+
+    /** To full VR mode: the game handed over as a save state (VrActivity loads it). */
+    private void toVr() {
+        running = false;
+        try { thread.join(500); } catch (InterruptedException ignored) {}
+        Core.saveState(VrActivity.handoff(this).getAbsolutePath());
+        Core.unload();
+        thread = null;
+        Intent i = new Intent(this, VrActivity.class);
+        i.putExtra("rom", rom.getAbsolutePath());
+        startActivity(i);
+        finish();
     }
 
     private File slotFile(int slot) {
@@ -325,6 +349,7 @@ public class GameActivity extends Activity implements GameView.Listener {
         check(box, "Smooth picture (off: sharp pixels)", settings.smooth(), settings::smooth);
         check(box, "Vibrate on button press", settings.vibrate(), settings::vibrate);
         check(box, "Show battery", settings.showBattery(), v -> { settings.showBattery(v); view.postInvalidate(); });
+        check(box, "Show touch buttons", settings.showTouch(), v -> { settings.showTouch(v); view.postInvalidate(); });
 
         new AlertDialog.Builder(this)
                 .setTitle("Settings")

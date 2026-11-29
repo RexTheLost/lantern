@@ -352,3 +352,6 @@ JNIEXPORT void JNICALL
 Java_app_lantern_Core_saveBattery(JNIEnv *env, jclass cls) {
 	save_battery();
 }
+
+// full VR mode on Meta Quest (it reads the last frame above)
+#include "vr.c"

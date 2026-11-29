@@ -10,13 +10,18 @@ A small Game Boy, Game Boy Color and Game Boy Advance emulator for Android, buil
 - Bluetooth and USB controllers (right trigger: fast-forward; left trigger or guide: menu)
 - Volume, button opacity, smooth or sharp pixels, vibration
 - Updates itself from this repository's releases
+- Meta Quest: a floating window (touch buttons hidden, play with a Bluetooth gamepad) or full
+  VR (Menu → Play in VR): the game on a big screen in front of you, played with the Touch
+  controllers (left stick: D-pad, A/B: A/B, X: Select, Y: Start, grips: L/R, right trigger:
+  fast-forward, left menu button: back to the window)
 
-Needs a 64-bit phone on Android 7 or newer. Download `lantern.apk` from the latest release.
+Needs a 64-bit phone on Android 7 or newer, or a Meta Quest 2, Pro, 3 or 3S (sideloaded). Download `lantern.apk` from the latest release.
 
 ## Building
 
 On Windows, with the Android SDK in `../sdk` (build-tools 34.0.0, platform android-34, NDK
-26.3.11579264, CMake 3.22.1) and mGBA 0.10.5 cloned into `../mgba`:
+26.3.11579264, CMake 3.22.1), mGBA 0.10.5 cloned into `../mgba`, and the Khronos OpenXR loader
+for Android 1.1.38 (Maven Central) unpacked into `../openxr` (`include/openxr/*.h`, `lib/libopenxr_loader.so`, arm64):
 
 1. Build the core: configure mGBA with the NDK toolchain into `../build/mgba-arm64`
    (`-DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DBUILD_LIBRETRO=ON`, everything

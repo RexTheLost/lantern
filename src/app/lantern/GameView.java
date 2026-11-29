@@ -187,6 +187,8 @@ class GameView extends View {
                     drawBattery(c, cx, cy, r, b == selected);
                 continue;
             }
+            if (!settings.showTouch() && !editing && !"menu".equals(b.id))
+                continue;
             boolean down = b.mask != 0 && (mask & b.mask) != 0 || "fast".equals(b.id) && fastDown;
             fill.setColor(down ? Theme.ACCENT : Color.rgb(60, 64, 76));
             fill.setAlpha(alpha);
@@ -305,7 +307,7 @@ class GameView extends View {
                 continue;
             float px = e.getX(i), py = e.getY(i);
             for (Btn b : buttons) {
-                if ("battery".equals(b.id))
+                if ("battery".equals(b.id) || !settings.showTouch() && !"menu".equals(b.id))
                     continue;
                 float cx = b.x * w, cy = b.y * h, r = b.size * unit / 2;
                 float dx = px - cx, dy = py - cy;
