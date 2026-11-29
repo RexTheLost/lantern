@@ -32,6 +32,9 @@ final class Settings {
     boolean autoUpdate() { return p.getBoolean("auto_update", true); } // check for a new version on start
     void autoUpdate(boolean v) { p.edit().putBoolean("auto_update", v).apply(); }
 
+    boolean showBattery() { return p.getBoolean("show_battery", true); } // the battery gauge in game
+    void showBattery(boolean v) { p.edit().putBoolean("show_battery", v).apply(); }
+
     String layout(String key) { return p.getString("layout_" + key, null); }
     void layout(String key, String value) { p.edit().putString("layout_" + key, value).apply(); }
 }

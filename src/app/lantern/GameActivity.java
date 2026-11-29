@@ -2,6 +2,11 @@ package app.lantern;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.BatteryManager;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
@@ -35,6 +40,23 @@ public class GameActivity extends Activity implements GameView.Listener {
     private volatile boolean fastHeld, fastToggled;
     private volatile int padMask;
     private int axisMask;
+    private final BroadcastReceiver battery = new BatteryReceiver(this);
+
+    /** The battery level and charging state for the gauge (a named class: d8 34.0 fails on it anonymous). */
+    static final class BatteryReceiver extends BroadcastReceiver {
+        private final GameActivity a;
+
+        BatteryReceiver(GameActivity a) { this.a = a; }
+
+        @Override
+        public void onReceive(Context c, Intent i) {
+            int level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+            int status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+            if (a.view != null && level >= 0 && scale > 0)
+                a.view.setBattery(level * 100 / scale, status == BatteryManager.BATTERY_STATUS_CHARGING
+                        || status == BatteryManager.BATTERY_STATUS_FULL);
+        }
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -56,6 +78,7 @@ public class GameActivity extends Activity implements GameView.Listener {
         }
         view = new GameView(this, settings, this);
         setContentView(view);
+        registerReceiver(battery, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         hideBars();
         startAudio();
         running = true;
@@ -147,6 +170,7 @@ public class GameActivity extends Activity implements GameView.Listener {
     protected void onDestroy() {
         super.onDestroy();
         running = false;
+        try { unregisterReceiver(battery); } catch (IllegalArgumentException ignored) {}
         if (thread != null) {
             try { thread.join(500); } catch (InterruptedException ignored) {}
             Core.unload();
@@ -300,6 +324,7 @@ public class GameActivity extends Activity implements GameView.Listener {
         check(box, "Fast-forward button toggles (tap on, tap off)", settings.fastToggle(), settings::fastToggle);
         check(box, "Smooth picture (off: sharp pixels)", settings.smooth(), settings::smooth);
         check(box, "Vibrate on button press", settings.vibrate(), settings::vibrate);
+        check(box, "Show battery", settings.showBattery(), v -> { settings.showBattery(v); view.postInvalidate(); });
 
         new AlertDialog.Builder(this)
                 .setTitle("Settings")

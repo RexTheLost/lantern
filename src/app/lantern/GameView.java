@@ -72,6 +72,15 @@ class GameView extends View {
 
     int touchMask() { return touchMask; }
 
+    private volatile int batteryLevel = -1;   // percent, -1: unknown
+    private volatile boolean charging;
+
+    void setBattery(int level, boolean charging) {
+        batteryLevel = level;
+        this.charging = charging;
+        postInvalidate();
+    }
+
     void setEditing(boolean on) {
         editing = on;
         selected = null;
@@ -93,6 +102,7 @@ class GameView extends View {
             buttons.add(new Btn("start", "START", Core.START, 0.61f, 0.91f, 0.17f, false, false));
             buttons.add(new Btn("fast", ">>", 0, 0.26f, 0.09f, 0.17f, false, false));
             buttons.add(new Btn("menu", "MENU", 0, 0.74f, 0.09f, 0.17f, false, false));
+            buttons.add(new Btn("battery", "", 0, 0.50f, 0.07f, 0.09f, true, false));
         } else {
             buttons.add(new Btn("dpad", "", 0, 0.24f, 0.70f, 0.40f, true, true));
             buttons.add(new Btn("a", "A", Core.A, 0.86f, 0.66f, 0.17f, true, false));
@@ -103,6 +113,7 @@ class GameView extends View {
             buttons.add(new Btn("start", "START", Core.START, 0.67f, 0.91f, 0.18f, false, false));
             buttons.add(new Btn("fast", ">>", 0, 0.36f, 0.47f, 0.17f, false, false));
             buttons.add(new Btn("menu", "MENU", 0, 0.64f, 0.47f, 0.17f, false, false));
+            buttons.add(new Btn("battery", "", 0, 0.90f, 0.035f, 0.085f, true, false));
         }
     }
 
@@ -171,6 +182,11 @@ class GameView extends View {
         int mask = touchMask;
         for (Btn b : buttons) {
             float cx = b.x * w, cy = b.y * h, r = b.size * unit / 2;
+            if ("battery".equals(b.id)) {
+                if (settings.showBattery() || editing)
+                    drawBattery(c, cx, cy, r, b == selected);
+                continue;
+            }
             boolean down = b.mask != 0 && (mask & b.mask) != 0 || "fast".equals(b.id) && fastDown;
             fill.setColor(down ? Theme.ACCENT : Color.rgb(60, 64, 76));
             fill.setAlpha(alpha);
@@ -196,6 +212,43 @@ class GameView extends View {
                 c.drawText(b.label, cx, cy - (text.descent() + text.ascent()) / 2, text);
             }
         }
+    }
+
+    /**
+     * The battery gauge: a ball that fills from the bottom with the charge (green, amber below
+     * 50%, red below 20%), a band across its middle and a button in the centre that lights up
+     * while charging; the percentage beside it.
+     */
+    private void drawBattery(Canvas c, float cx, float cy, float r, boolean sel) {
+        int level = batteryLevel;
+        float f = level < 0 ? 0 : level / 100f;
+        int colour = level < 20 ? Color.rgb(226, 74, 60) : level < 50 ? Theme.ACCENT : Color.rgb(96, 196, 112);
+        fill.setColor(Color.rgb(28, 30, 38));
+        fill.setAlpha(230);
+        c.drawCircle(cx, cy, r, fill);
+        c.save();
+        c.clipRect(cx - r, cy + r - 2 * r * f, cx + r, cy + r);
+        fill.setColor(colour);
+        fill.setAlpha(255);
+        c.drawCircle(cx, cy, r, fill);
+        c.restore();
+        line.setColor(sel ? Theme.ACCENT : Color.rgb(236, 232, 222));
+        line.setAlpha(255);
+        line.setStrokeWidth(r * 0.12f);
+        c.drawCircle(cx, cy, r, line);
+        c.drawLine(cx - r, cy, cx + r, cy, line);                    // the band
+        fill.setColor(charging ? Theme.ACCENT : Color.rgb(236, 232, 222));
+        c.drawCircle(cx, cy, r * 0.32f, fill);                       // the button
+        line.setStrokeWidth(r * 0.1f);
+        line.setColor(Color.rgb(28, 30, 38));
+        c.drawCircle(cx, cy, r * 0.32f, line);
+        text.setColor(Color.rgb(236, 232, 222));
+        text.setAlpha(255);
+        text.setTextSize(r * 0.95f);
+        String pct = level < 0 ? "--%" : level + "%";
+        text.setTextAlign(Paint.Align.RIGHT);
+        c.drawText(pct, cx - r * 1.25f, cy - (text.descent() + text.ascent()) / 2, text);
+        text.setTextAlign(Paint.Align.CENTER);
     }
 
     private void drawDpad(Canvas c, float cx, float cy, float r, int mask, int alpha) {
@@ -252,6 +305,8 @@ class GameView extends View {
                 continue;
             float px = e.getX(i), py = e.getY(i);
             for (Btn b : buttons) {
+                if ("battery".equals(b.id))
+                    continue;
                 float cx = b.x * w, cy = b.y * h, r = b.size * unit / 2;
                 float dx = px - cx, dy = py - cy;
                 if (b.dpad) {
